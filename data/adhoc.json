@@ -1,9 +1,9 @@
 {
  "query": "Philips Hue",
- "hours": 24.0,
- "auctions_only": false,
- "ts": "2026-12-11T02:44+00:00",
- "checked": 203,
- "models": 25,
+ "hours": 3.0,
+ "auctions_only": true,
+ "ts": "2026-12-11T21:24+00:00",
+ "checked": 108,
+ "models": 15,
  "deals": []
 }
