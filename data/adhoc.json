@@ -1,34 +1,11 @@
 {
  "query": "Milwaukee",
- "hours": 24.0,
- "ts": "2026-12-11T01:43+00:00",
- "checked": 300,
- "models": 77,
+ "hours": 3.0,
+ "auctions_only": true,
+ "ts": "2026-12-11T01:49+00:00",
+ "checked": 200,
+ "models": 48,
  "deals": [
-  {
-   "id": "v1|820366961934|0",
-   "title": "Milwaukee M18 Brushless 1\" SDS Plus D-Handle Rotary Hammer Tool Only 2613-20 New",
-   "price": 140.0,
-   "shipping": 0.0,
-   "shipping_known": false,
-   "condition": "New",
-   "url": "https://www.ebay.com/itm/820366961934?_skw=Milwaukee&hash=itembf01ae6d0e:g:Sr0AAeSwxXlq7QDM",
-   "image": "https://i.ebayimg.com/images/g/Sr0AAeSwxXlq7QDM/s-l225.jpg",
-   "auction": true,
-   "bids": 21,
-   "ends": "2026-12-11T01:45:01.000Z",
-   "hours_left": 0.0,
-   "query": "Milwaukee",
-   "cost": 140.0,
-   "ref": 217.99,
-   "refs": {
-    "ebay_model": 217.99
-   },
-   "discount": 35.8,
-   "profit": 45.29,
-   "found": "2026-12-11T01:43+00:00",
-   "model": "2613-20"
-  },
   {
    "id": "v1|820433211126|0",
    "title": "Milwaukee 49-56-5687 4-1/4 in. Diamond Max Hole Saw",
@@ -39,18 +16,19 @@
    "url": "https://www.ebay.com/itm/820433211126?_skw=Milwaukee&hash=itembf05a14ef6:g:~CQAAeSwTl5rEh6S",
    "image": "https://i.ebayimg.com/images/g/~CQAAeSwTl5rEh6S/s-l225.jpg",
    "auction": true,
-   "bids": 0,
+   "bids": 1,
    "ends": "2026-12-11T01:59:39.000Z",
-   "hours_left": 0.3,
+   "hours_left": 0.2,
    "query": "Milwaukee",
    "cost": 12.95,
    "ref": 68.22,
+   "max_bid": 26.99,
    "refs": {
     "ebay_model": 68.22
    },
    "discount": 81.0,
    "profit": 45.04,
-   "found": "2026-12-11T01:43+00:00",
+   "found": "2026-12-11T01:49+00:00",
    "model": "49-56-5687"
   },
   {
@@ -65,41 +43,18 @@
    "auction": true,
    "bids": 7,
    "ends": "2026-12-11T02:30:01.000Z",
-   "hours_left": 0.8,
+   "hours_left": 0.7,
    "query": "Milwaukee",
    "cost": 67.99,
    "ref": 120.5,
+   "max_bid": 65.44,
    "refs": {
     "ebay_model": 120.5
    },
    "discount": 43.6,
    "profit": 34.44,
-   "found": "2026-12-11T01:43+00:00",
+   "found": "2026-12-11T01:49+00:00",
    "model": "2904-20"
-  },
-  {
-   "id": "v1|820389108118|0",
-   "title": "Milwaukee 3650-21P 18V Impact Driver Set",
-   "price": 81.0,
-   "shipping": 0.0,
-   "shipping_known": false,
-   "condition": "New",
-   "url": "https://www.ebay.com/itm/820389108118?_skw=Milwaukee&hash=itembf03005996:g:UgkAAeSwwxZrBGrA",
-   "image": "https://i.ebayimg.com/images/g/UgkAAeSwwxZrBGrA/s-l225.jpg",
-   "auction": true,
-   "bids": 47,
-   "ends": "2026-12-11T01:45:01.000Z",
-   "hours_left": 0.0,
-   "query": "Milwaukee",
-   "cost": 81.0,
-   "ref": 135.5,
-   "refs": {
-    "ebay_model": 135.5
-   },
-   "discount": 40.2,
-   "profit": 34.17,
-   "found": "2026-12-11T01:43+00:00",
-   "model": "3650-21P"
   }
  ]
 }
