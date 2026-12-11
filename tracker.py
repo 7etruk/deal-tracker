@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""Трекер вигідних лотів eBay.
+
+Шукає активні лоти (б/у, аукціони, "Купити зараз") за ключовими словами з config.yaml,
+порівнює ціну з медіаною проданих лотів eBay, цінами Amazon (Keepa) і ручною ціною,
+шле знахідки в Telegram і будує дашборд docs/index.html.
+
+Запуск:  python tracker.py            # бойовий режим (потрібні ключі в змінних середовища)
+         python tracker.py --demo     # тест на вигаданих даних, без мережі
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import csv
+import html
+import json
+import os
+import re
+import statistics
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+import yaml
+
+ROOT = Path(__file__).resolve().parent
+STATE_FILE = ROOT / "data" / "state.json"
+DEALS_FILE = ROOT / "data" / "deals.json"
+CSV_FILE = ROOT / "docs" / "deals.csv"
+HTML_FILE = ROOT / "docs" / "index.html"
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+NOW = datetime.now(timezone.utc)
+
+
+def log(msg: str) -> None:
+    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+
+
+def load_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- eBay Browse API
+class EbayAPI:
+    TOKEN_URL = "https://api.ebay.com/identity/v1/oauth2/token"
+    SEARCH_URL = "https://api.ebay.com/buy/browse/v1/item_summary/search"
+
+    def __init__(self, client_id: str, client_secret: str):
+        self.client_id, self.client_secret = client_id, client_secret
+        self.token = None
+
+    def _auth(self) -> str:
+        if self.token:
+            return self.token
+        basic = base64.b64encode(f"{self.client_id}:{self.client_secret}".encode()).decode()
+        r = requests.post(self.TOKEN_URL, timeout=30, headers={
+            "Authorization": f"Basic {basic}",
+            "Content-Type": "application/x-www-form-urlencoded"},
+            data={"grant_type": "client_credentials",
+                  "scope": "https://api.ebay.com/oauth/api_scope"})
+        r.raise_for_status()
+        self.token = r.json()["access_token"]
+        return self.token
+
+    def search(self, s: dict) -> list[dict]:
+        filters = [
+            "conditions:{" + "|".join(s["conditions"]) + "}",
+            "buyingOptions:{" + "|".join(s["buying_options"]) + "}",
+            "itemLocationCountry:US",
+            "priceCurrency:USD",
+        ]
+        if s.get("max_price_usd"):
+            filters.append(f"price:[..{s['max_price_usd']}]")
+        out, offset = [], 0
+        while len(out) < s["max_results"]:
+            limit = min(50, s["max_results"] - len(out))
+            r = requests.get(self.SEARCH_URL, timeout=30, params={
+                "q": s["query"], "filter": ",".join(filters),
+                "sort": "newlyListed", "limit": limit, "offset": offset},
+                headers={"Authorization": f"Bearer {self._auth()}",
+                         "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+            r.raise_for_status()
+            items = r.json().get("itemSummaries", [])
+            out += [normalize_item(i) for i in items]
+            if len(items) < limit:
+                break
+            offset += limit
+        return out
+
+
+def _money(obj) -> float | None:
+    try:
+        return float(obj["value"])
+    except Exception:
+        return None
+
+
+def normalize_item(i: dict) -> dict:
+    opts = i.get("buyingOptions", [])
+    is_auction = "AUCTION" in opts and "FIXED_PRICE" not in opts
+    price = _money(i.get("currentBidPrice")) if is_auction else None
+    price = price if price is not None else _money(i.get("price"))
+    ship = None
+    for so in i.get("shippingOptions", []) or []:
+        c = _money(so.get("shippingCost"))
+        if c is not None:
+            ship = c if ship is None else min(ship, c)
+    return {
+        "id": i.get("itemId"),
+        "title": i.get("title", ""),
+        "price": price,
+        "shipping": ship if ship is not None else 0.0,
+        "shipping_known": ship is not None,
+        "condition": i.get("condition", ""),
+        "url": i.get("itemWebUrl", ""),
+        "image": (i.get("image") or {}).get("imageUrl", ""),
+        "auction": is_auction,
+        "bids": i.get("bidCount", 0),
+        "ends": i.get("itemEndDate"),
+    }
+
+
+# ---------------------------------------------------------------- ринкові ціни
+def ebay_sold_prices(query: str, conditions: list[str]) -> list[float]:
+    """Ціни проданих лотів з публічної сторінки eBay (останні ~90 днів)."""
+    params = {"_nkw": query, "LH_Sold": "1", "LH_Complete": "1", "_ipg": "120",
+              "LH_PrefLoc": "1"}
+    if conditions == ["USED"]:
+        params["LH_ItemCondition"] = "3000"
+    elif conditions == ["NEW"]:
+        params["LH_ItemCondition"] = "1000"
+    r = requests.get("https://www.ebay.com/sch/i.html", params=params, timeout=30,
+                     headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
+    r.raise_for_status()
+    return parse_sold_html(r.text)
+
+
+PRICE_RE = re.compile(r"\$([\d,]+\.\d{2})")
+
+
+def parse_sold_html(page: str) -> list[float]:
+    # eBay має дві верстки: старі "s-item" і нові "s-card". Ріжемо на картки й беремо першу ціну.
+    chunks = re.split(r'<li[^>]+class="[^"]*\bs-(?:item|card)\b', page)[1:]
+    prices = []
+    for ch in chunks:
+        if "Shop on eBay" in ch[:2000]:      # рекламна заглушка
+            continue
+        m = re.search(r'class="[^"]*s-(?:item|card)__price[^"]*"[^>]*>(.*?)</', ch, re.S)
+        text = m.group(1) if m else ch[:3000]
+        if " to " in text:                    # діапазон цін (варіації) — пропускаємо
+            continue
+        pm = PRICE_RE.search(text)
+        if pm:
+            prices.append(float(pm.group(1).replace(",", "")))
+    return prices
+
+
+def robust_median(vals: list[float]) -> float | None:
+    if not vals:
+        return None
+    vals = sorted(vals)
+    if len(vals) >= 8:                        # відкидаємо по 10% з країв
+        k = len(vals) // 10
+        vals = vals[k:len(vals) - k]
+    return round(statistics.median(vals), 2)
+
+
+def keepa_amazon_price(query: str, key: str) -> float | None:
+    r = requests.get("https://api.keepa.com/search", timeout=40, params={
+        "key": key, "domain": 1, "type": "product", "term": query, "stats": 30, "page": 0})
+    r.raise_for_status()
+    best = []
+    for p in (r.json().get("products") or [])[:3]:
+        cur = (p.get("stats") or {}).get("current") or []
+        cands = [cur[i] for i in (0, 1) if len(cur) > i and cur[i] and cur[i] > 0]
+        if cands:
+            best.append(min(cands) / 100)
+    return round(min(best), 2) if best else None
+
+
+# ---------------------------------------------------------------- логіка
+def merged(defaults: dict, s: dict) -> dict:
+    m = {**defaults, **s}
+    m["exclude"] = [w.lower() for w in m.get("exclude", [])]
+    return m
+
+
+def evaluate(item: dict, s: dict, refs: dict) -> dict | None:
+    if item["price"] is None:
+        return None
+    title = item["title"].lower()
+    if any(w in title for w in s["exclude"]):
+        return None
+    if s.get("max_price_usd") and item["price"] > s["max_price_usd"]:
+        return None
+    if item["auction"]:
+        try:
+            ends = datetime.fromisoformat(item["ends"].replace("Z", "+00:00"))
+        except Exception:
+            return None
+        hours_left = (ends - NOW).total_seconds() / 3600
+        if not 0 < hours_left <= s["auction_ending_hours"]:
+            return None
+        item["hours_left"] = round(hours_left, 1)
+
+    usable = {k: v for k, v in refs.items() if v and k in s["compare_with"]}
+    if not usable:
+        return None
+    vals = list(usable.values())
+    ref = {"min": min, "max": max}.get(s["reference_mode"], statistics.median)(vals)
+
+    cost = item["price"] + item["shipping"]
+    discount = (1 - cost / ref) * 100
+    profit = ref * (1 - s["resale_fee_pct"] / 100) - s["resale_shipping_usd"] - cost
+    if discount < s["min_discount_pct"] or profit < s["min_profit_usd"]:
+        return None
+    return {**item, "query": s["query"], "cost": round(cost, 2), "ref": round(ref, 2),
+            "refs": usable, "discount": round(discount, 1), "profit": round(profit, 2),
+            "found": NOW.isoformat(timespec="minutes")}
+
+
+# ---------------------------------------------------------------- Telegram
+def tg_send(deal: dict, token: str, chat: str) -> None:
+    e = html.escape
+    kind = (f"🔨 Аукціон, ставок: {deal['bids']}, лишилось {deal.get('hours_left', '?')} год"
+            if deal["auction"] else "🛒 Купити зараз")
+    names = {"ebay_sold": "eBay продані", "amazon": "Amazon", "manual": "ручна"}
+    refs = ", ".join(f"{names[k]} ${v:g}" for k, v in deal["refs"].items())
+    ship = f"${deal['shipping']:g}" if deal["shipping_known"] else "? (уточни)"
+    cap = (f"<b>💰 −{deal['discount']:.0f}% | прибуток ~${deal['profit']:.0f}</b>\n"
+           f"{e(deal['title'][:180])}\n\n"
+           f"Ціна: <b>${deal['price']:g}</b> + доставка {ship} = ${deal['cost']:g}\n"
+           f"Ринок: ${deal['ref']:g} ({e(refs)})\n"
+           f"{kind}\nСтан: {e(deal['condition'])}\nЗапит: {e(deal['query'])}\n"
+           f"<a href=\"{e(deal['url'])}\">Відкрити на eBay</a>")
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        if deal["image"]:
+            r = requests.post(f"{base}/sendPhoto", timeout=30, data={
+                "chat_id": chat, "photo": deal["image"], "caption": cap[:1024],
+                "parse_mode": "HTML"})
+            if r.ok:
+                return
+        requests.post(f"{base}/sendMessage", timeout=30, data={
+            "chat_id": chat, "text": cap, "parse_mode": "HTML",
+            "disable_web_page_preview": "false"}).raise_for_status()
+    except Exception as ex:
+        log(f"  Telegram помилка: {ex}")
+
+
+# ---------------------------------------------------------------- дашборд
+def write_outputs(deals: list[dict]) -> None:
+    CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    cols = ["found", "discount", "profit", "cost", "ref", "price", "shipping", "auction",
+            "hours_left", "bids", "condition", "query", "title", "url"]
+    with CSV_FILE.open("w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(deals)
+    data = json.dumps(deals, ensure_ascii=False).replace("</", "<\\/")
+    tpl = (ROOT / "dashboard_template.html").read_text(encoding="utf-8")
+    HTML_FILE.write_text(tpl.replace("__DATA__", data)
+                         .replace("__UPDATED__", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")),
+                         encoding="utf-8")
+
+
+# ---------------------------------------------------------------- головний цикл
+def run(demo: bool) -> None:
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    defaults = cfg.get("defaults", {})
+    state = load_json(STATE_FILE, {"seen": {}, "comps": {}})
+    all_deals = load_json(DEALS_FILE, [])
+
+    tg_token, tg_chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    keepa_key = os.getenv("KEEPA_API_KEY")
+    if demo:
+        import demo_data
+        api = demo_data.FakeAPI()
+        tg_token = tg_chat = None
+    else:
+        cid, sec = os.getenv("EBAY_CLIENT_ID"), os.getenv("EBAY_CLIENT_SECRET")
+        if not cid or not sec:
+            sys.exit("Немає EBAY_CLIENT_ID / EBAY_CLIENT_SECRET — див. README.")
+        api = EbayAPI(cid, sec)
+
+    new_deals = []
+    for raw in cfg.get("searches", []):
+        s = merged(defaults, raw)
+        log(f"Пошук: {s['query']}")
+        # --- ринкові ціни (кешуються на 24 год, щоб не смикати eBay/Keepa щогодини)
+        ck = s["query"].lower() + "|" + ",".join(s["conditions"])
+        comp = state["comps"].get(ck, {})
+        fresh = comp.get("ts") and NOW - datetime.fromisoformat(comp["ts"]) < timedelta(hours=24)
+        if not fresh:
+            comp = {"ts": NOW.isoformat()}
+            if "ebay_sold" in s["compare_with"]:
+                try:
+                    sold = demo_data.sold(s["query"]) if demo else ebay_sold_prices(s["query"], s["conditions"])
+                    comp["sold_n"] = len(sold)
+                    comp["ebay_sold"] = robust_median(sold) if len(sold) >= s["min_sold_samples"] else None
+                except Exception as ex:
+                    log(f"  продані eBay недоступні: {ex}")
+                time.sleep(2)
+            if "amazon" in s["compare_with"] and (keepa_key or demo):
+                try:
+                    comp["amazon"] = demo_data.amazon(s["query"]) if demo else keepa_amazon_price(s["query"], keepa_key)
+                except Exception as ex:
+                    log(f"  Keepa недоступний: {ex}")
+            state["comps"][ck] = comp
+        refs = {"ebay_sold": comp.get("ebay_sold"), "amazon": comp.get("amazon"),
+                "manual": s.get("manual_price_usd")}
+        log(f"  ринок: eBay продані={refs['ebay_sold']} (n={comp.get('sold_n', 0)}), "
+            f"Amazon={refs['amazon']}, ручна={refs['manual']}")
+
+        try:
+            items = api.search(s)
+        except Exception as ex:
+            log(f"  помилка пошуку eBay: {ex}")
+            continue
+        found = 0
+        for it in items:
+            d = evaluate(it, s, refs)
+            if not d:
+                continue
+            prev = state["seen"].get(d["id"])
+            # повторне сповіщення лише якщо ціна впала ще на 10%+
+            if prev and d["cost"] > prev * 0.9:
+                continue
+            state["seen"][d["id"]] = d["cost"]
+            new_deals.append(d)
+            found += 1
+            if tg_token and tg_chat:
+                tg_send(d, tg_token, tg_chat)
+                time.sleep(1)
+        log(f"  активних лотів: {len(items)}, нових вигідних: {found}")
+
+    # --- дашборд: нові + старі, що ще не закінчились (і не старші 7 днів)
+    by_id = {d["id"]: d for d in all_deals}
+    by_id.update({d["id"]: d for d in new_deals})
+    keep = []
+    for d in by_id.values():
+        try:
+            ended = d.get("ends") and datetime.fromisoformat(d["ends"].replace("Z", "+00:00")) < NOW
+            old = NOW - datetime.fromisoformat(d["found"]) > timedelta(days=7)
+        except Exception:
+            ended = old = False
+        if not ended and not old:
+            keep.append(d)
+    keep.sort(key=lambda d: d["profit"], reverse=True)
+    # чистимо state від записів старших за 30 днів не робимо — id унікальні; обмежимо розмір
+    if len(state["seen"]) > 20000:
+        state["seen"] = dict(list(state["seen"].items())[-10000:])
+    save_json(STATE_FILE, state)
+    save_json(DEALS_FILE, keep)
+    write_outputs(keep)
+    log(f"Готово. Нових знахідок: {len(new_deals)}, у дашборді: {len(keep)}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true", help="тест на вигаданих даних")
+    run(ap.parse_args().demo)

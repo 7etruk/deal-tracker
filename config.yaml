@@ -1,0 +1,36 @@
+# ===== Налаштування трекера вигідних лотів eBay =====
+# Після зміни просто збережи файл у репозиторії — наступний запуск підхопить.
+
+defaults:
+  # Лот вважається вигідним, якщо виконані ОБИДВІ умови:
+  min_discount_pct: 35      # ціна покупки (з доставкою) нижча за ринкову щонайменше на 35%
+  min_profit_usd: 25        # і очікуваний чистий прибуток від $25
+  resale_fee_pct: 15        # комісія при перепродажі (eBay/Amazon ~13–15%)
+  resale_shipping_usd: 0    # твої витрати на доставку при перепродажі (якщо є)
+
+  conditions: [USED]        # USED = б/у; можна [USED, NEW]
+  buying_options: [AUCTION, FIXED_PRICE]   # аукціони + "Купити зараз"
+  auction_ending_hours: 12  # аукціони показувати лише ті, що закінчуються протягом 12 год
+  max_results: 100          # скільки активних лотів брати на один запит
+
+  # З чим порівнювати: ebay_sold (медіана проданих), amazon (через Keepa), manual (вручну нижче)
+  compare_with: [ebay_sold, amazon, manual]
+  # Яку ринкову ціну брати, якщо джерел кілька: min (обережно) | median | max
+  reference_mode: min
+  min_sold_samples: 5       # менше проданих лотів — не довіряємо медіані
+
+# ===== Що шукати =====
+# Кожен пункт — окремий пошук. Чим точніший запит (номер деталі!), тим точніше порівняння.
+searches:
+  - query: "W10503278 control board"
+    # exclude: слова, через які лот відкидається
+    exclude: [repair, "for parts", broken, "not working"]
+
+  - query: "Whirlpool refrigerator control board W10219463"
+    exclude: [repair, broken]
+    min_profit_usd: 30      # можна перевизначити будь-який параметр з defaults
+    manual_price_usd: 120   # твоя відома ціна продажу (необов'язково)
+
+  - query: "Polaris Sportsman carburetor"
+    conditions: [USED, NEW]
+    max_price_usd: 150      # не показувати лоти дорожчі за $150
