@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Вигідні лоти eBay</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1b; --mute:#6b6a66; --line:#e4e2dc; --good:#1f7a4d; --warn:#b4541a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ecebe7; --mute:#9a988f; --line:#33322e; --good:#4fc28a; --warn:#f0a060; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 24px 8px; display:flex; flex-wrap:wrap; gap:12px 24px; align-items:baseline; }
+  h1 { font-size:20px; margin:0; }
+  .mute { color:var(--mute); }
+  .bar { padding:8px 24px 16px; display:flex; flex-wrap:wrap; gap:10px; }
+  input, select { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  input[type=search] { min-width:240px; }
+  .stats { display:flex; gap:12px; padding:0 24px 16px; flex-wrap:wrap; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:140px; }
+  .stat b { display:block; font-size:20px; }
+  .wrap { padding:0 24px 40px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  th { font-size:12px; color:var(--mute); font-weight:600; cursor:pointer; user-select:none; white-space:nowrap; }
+  th.sorted::after { content:" ▾"; } th.sorted.asc::after { content:" ▴"; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.good { color:var(--good); font-weight:600; }
+  img { width:56px; height:56px; object-fit:cover; border-radius:6px; background:var(--line); display:block; }
+  a { color:inherit; }
+  .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:99px; border:1px solid var(--line); white-space:nowrap; }
+  .tag.auc { color:var(--warn); border-color:currentColor; }
+  .empty { padding:40px; text-align:center; color:var(--mute); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Вигідні лоти eBay</h1>
+  <span class="mute">Оновлено: 2026-12-11 01:26 UTC</span>
+  <a class="mute" href="deals.csv">Завантажити CSV</a>
+</header>
+<div class="stats" id="stats"></div>
+<div class="bar">
+  <input type="search" id="q" placeholder="Пошук у назві…">
+  <select id="query"><option value="">Усі запити</option></select>
+  <select id="type"><option value="">Аукціони + Купити зараз</option><option value="a">Лише аукціони</option><option value="b">Лише Купити зараз</option></select>
+  <input type="number" id="minp" placeholder="Мін. прибуток $" style="width:150px">
+</div>
+<div class="wrap">
+  <table>
+    <thead><tr>
+      <th></th><th data-k="title">Лот</th><th data-k="profit" class="sorted">Прибуток</th><th data-k="discount">Знижка</th>
+      <th data-k="cost">Ціна+доставка</th><th data-k="ref">Ринок</th><th data-k="auction">Тип</th><th data-k="found">Знайдено</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<script>
+const DATA = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const RN = {ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
+let sortK = "profit", asc = false;
+[...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
+function render() {
+  const q = $("q").value.toLowerCase(), qq = $("query").value, t = $("type").value, mp = parseFloat($("minp").value) || -Infinity;
+  let rows = DATA.filter(d => (!q || d.title.toLowerCase().includes(q)) && (!qq || d.query === qq)
+    && (!t || (t === "a") === !!d.auction) && d.profit >= mp);
+  rows.sort((a, b) => { const x = a[sortK], y = b[sortK]; const r = typeof x === "string" ? x.localeCompare(y) : (x - y); return asc ? r : -r; });
+  const sum = rows.reduce((s, d) => s + d.profit, 0);
+  $("stats").innerHTML = `<div class="stat"><span class="mute">Лотів</span><b>${rows.length}</b></div>
+    <div class="stat"><span class="mute">Сумарний потенціал</span><b>${usd(Math.round(sum))}</b></div>
+    <div class="stat"><span class="mute">Аукціонів</span><b>${rows.filter(d => d.auction).length}</b></div>`;
+  $("rows").innerHTML = rows.length ? rows.map(d => `<tr>
+    <td>${d.image ? `<img src="${esc(d.image)}" loading="lazy" alt="">` : `<img alt="">`}</td>
+    <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a><br><span class="mute">${esc(d.condition)} · ${esc(d.query)}</span></td>
+    <td class="num good">${usd(d.profit)}</td>
+    <td class="num good">−${d.discount}%</td>
+    <td class="num">${usd(d.cost)}${d.shipping_known ? "" : " <span class='mute'>+?</span>"}</td>
+    <td class="num" title="${esc(Object.entries(d.refs).map(([k, v]) => RN[k] + " " + usd(v)).join(", "))}">${usd(d.ref)}</td>
+    <td>${d.auction ? `<span class="tag auc">Аукціон · ${d.bids} ст. · ${d.hours_left ?? "?"} год</span>` : `<span class="tag">Купити зараз</span>`}</td>
+    <td class="mute">${esc((d.found || "").replace("T", " ").slice(0, 16))}</td></tr>`).join("")
+    : `<tr><td colspan="8" class="empty">Поки нічого вигідного. Трекер перевіряє щогодини.</td></tr>`;
+}
+document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
+  const k = th.dataset.k; asc = sortK === k ? !asc : false; sortK = k;
+  document.querySelectorAll("th").forEach(x => x.classList.remove("sorted", "asc"));
+  th.classList.add("sorted"); if (asc) th.classList.add("asc"); render();
+});
+["q", "query", "type", "minp"].forEach(id => $(id).oninput = render);
+render();
+</script>
+</body>
+</html>
