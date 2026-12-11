@@ -30,15 +30,30 @@
   a { color:inherit; }
   .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:99px; border:1px solid var(--line); white-space:nowrap; }
   .tag.auc { color:var(--warn); border-color:currentColor; }
+  .find { padding:4px 24px 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .find input { min-width:280px; }
+  button { font:inherit; padding:7px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--good); border-color:var(--good); color:#fff; font-weight:600; }
+  .tabs { padding:0 24px 10px; display:flex; gap:6px; }
+  .tabs button.on { border-color:var(--ink); font-weight:600; }
   .empty { padding:40px; text-align:center; color:var(--mute); }
 </style>
 </head>
 <body>
 <header>
   <h1>Вигідні лоти eBay</h1>
-  <span class="mute">Оновлено: 2026-12-11 01:30 UTC</span>
+  <span class="mute">Оновлено: 2026-12-11 01:38 UTC</span>
   <a class="mute" href="deals.csv">Завантажити CSV</a>
 </header>
+<div class="find">
+  <input type="search" id="kw" placeholder="Ключове слово, напр. Milwaukee">
+  <select id="hrs"><option value="6">аукціони до 6 год</option><option value="24" selected>до 24 год</option><option value="72">до 3 днів</option></select>
+  <button id="go" class="primary">Знайти вигідні (~2 хв)</button>
+  <button id="ebay">Аукціони на eBay зараз</button>
+  <span class="mute" id="hint"></span>
+</div>
+<div class="tabs"><button data-t="main" class="on">Постійні запити</button><button data-t="adhoc">Разовий пошук</button></div>
+<div class="mute" id="adinfo" style="padding:0 24px 10px"></div>
 <div class="stats" id="stats"></div>
 <div class="bar">
   <input type="search" id="q" placeholder="Пошук у назві…">
@@ -56,13 +71,40 @@
   </table>
 </div>
 <script>
-const DATA = [{"id": "v1|237238797231|0", "title": "Carburetor & Air Filter For Polaris Sportsman Predator Scrambler 50cc-90cc Carb", "price": 15.0, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/237238797231?_skw=Polaris+Sportsman+carburetor&hash=item373c88c3af:g:pNIAAOSwD51me392", "image": "https://i.ebayimg.com/images/g/pNIAAOSwD51me392/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 15.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 75.2, "profit": 36.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|147721945865|0", "title": "Carburetor & Air Filter For Polaris Sportsman Predator Scrambler 50cc-90cc Carb", "price": 15.0, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/147721945865?_skw=Polaris+Sportsman+carburetor&hash=item2264ea0309:g:2gwAAOSwC7BnIZ1G", "image": "https://i.ebayimg.com/images/g/2gwAAOSwC7BnIZ1G/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 15.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 75.2, "profit": 36.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193721154|0", "title": "2002-2006 Polaris Sportsman 700 Carburetor Cover 3130511 Carb", "price": 19.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193721154?fits=Make%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemccefa25342:g:2BsAAeSwYvhrGgyW", "image": "https://i.ebayimg.com/images/g/2BsAAeSwYvhrGgyW/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 19.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 68.6, "profit": 32.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|960292290675|0", "title": "04 Polaris Sportsman 90 2x4 Carburetor Carb Aftermarket", "price": 19.99, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/960292290675?fits=Model%3ASportsman+90%7CMake%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemdf95e18073:g:CLwAAeSw1BJrGb-b", "image": "https://i.ebayimg.com/images/g/CLwAAeSw1BJrGb-b/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 19.99, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 66.9, "profit": 31.41, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|377720923234|0", "title": "Carburetor Diaphragm Replacement for Polaris Sportsman 335 400 450 500 600", "price": 21.89, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/377720923234?_skw=Polaris+Sportsman+carburetor&hash=item57f1ebe462:g:T2oAAeSwb1trGqyl", "image": "https://i.ebayimg.com/images/g/T2oAAeSwb1trGqyl/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 21.89, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 63.8, "profit": 29.51, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193705427|0", "title": "2002-2006 Polaris Sportsman 700 Carburetor Choke Plunger 3131395 Carb", "price": 22.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193705427?fits=Model%3ASportsman+500%7CMake%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemccefa215d3:g:Uv0AAeSwEJBrGgnp", "image": "https://i.ebayimg.com/images/g/Uv0AAeSwEJBrGgnp/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 22.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 63.6, "profit": 29.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|168916230901|0", "title": "Carburetor Diaphragm Replacement for Polaris Sportsman 335 400 450 500 600", "price": 22.49, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/168916230901?_skw=Polaris+Sportsman+carburetor&hash=item27543122f5:g:le4AAeSwwzZrGZpJ", "image": "https://i.ebayimg.com/images/g/le4AAeSwwzZrGZpJ/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 22.49, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 62.8, "profit": 28.91, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193595915|0", "title": "2003 Polaris Sportsman 700 Strap Carburetor Mounting 5246647 Carb", "price": 25.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193595915?_skw=Polaris+Sportsman+carburetor&hash=itemccefa06a0b:g:5CwAAeSwXvprGfxh", "image": "https://i.ebayimg.com/images/g/5CwAAeSwXvprGfxh/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 25.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 58.7, "profit": 26.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|128243095521|0", "title": "For Polaris 06 07 08 09 10 11 12 13 Sportsman 500 HO Carburetor to Airbox Intake", "price": 26.15, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/128243095521?fits=Make%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=item1ddbe257e1:g:5RMAAOSwIspgiES4", "image": "https://i.ebayimg.com/images/g/5RMAAOSwIspgiES4/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 26.15, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 56.8, "profit": 25.25, "found": "2026-12-11T01:30+00:00"}];
+const MAIN = [{"id": "v1|237238797231|0", "title": "Carburetor & Air Filter For Polaris Sportsman Predator Scrambler 50cc-90cc Carb", "price": 15.0, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/237238797231?_skw=Polaris+Sportsman+carburetor&hash=item373c88c3af:g:pNIAAOSwD51me392", "image": "https://i.ebayimg.com/images/g/pNIAAOSwD51me392/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 15.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 75.2, "profit": 36.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|147721945865|0", "title": "Carburetor & Air Filter For Polaris Sportsman Predator Scrambler 50cc-90cc Carb", "price": 15.0, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/147721945865?_skw=Polaris+Sportsman+carburetor&hash=item2264ea0309:g:2gwAAOSwC7BnIZ1G", "image": "https://i.ebayimg.com/images/g/2gwAAOSwC7BnIZ1G/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 15.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 75.2, "profit": 36.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193721154|0", "title": "2002-2006 Polaris Sportsman 700 Carburetor Cover 3130511 Carb", "price": 19.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193721154?fits=Make%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemccefa25342:g:2BsAAeSwYvhrGgyW", "image": "https://i.ebayimg.com/images/g/2BsAAeSwYvhrGgyW/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 19.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 68.6, "profit": 32.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|960292290675|0", "title": "04 Polaris Sportsman 90 2x4 Carburetor Carb Aftermarket", "price": 19.99, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/960292290675?fits=Model%3ASportsman+90%7CMake%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemdf95e18073:g:CLwAAeSw1BJrGb-b", "image": "https://i.ebayimg.com/images/g/CLwAAeSw1BJrGb-b/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 19.99, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 66.9, "profit": 31.41, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|377720923234|0", "title": "Carburetor Diaphragm Replacement for Polaris Sportsman 335 400 450 500 600", "price": 21.89, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/377720923234?_skw=Polaris+Sportsman+carburetor&hash=item57f1ebe462:g:T2oAAeSwb1trGqyl", "image": "https://i.ebayimg.com/images/g/T2oAAeSwb1trGqyl/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 21.89, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 63.8, "profit": 29.51, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193705427|0", "title": "2002-2006 Polaris Sportsman 700 Carburetor Choke Plunger 3131395 Carb", "price": 22.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193705427?fits=Model%3ASportsman+500%7CMake%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=itemccefa215d3:g:Uv0AAeSwEJBrGgnp", "image": "https://i.ebayimg.com/images/g/Uv0AAeSwEJBrGgnp/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 22.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 63.6, "profit": 29.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|168916230901|0", "title": "Carburetor Diaphragm Replacement for Polaris Sportsman 335 400 450 500 600", "price": 22.49, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/168916230901?_skw=Polaris+Sportsman+carburetor&hash=item27543122f5:g:le4AAeSwwzZrGZpJ", "image": "https://i.ebayimg.com/images/g/le4AAeSwwzZrGZpJ/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 22.49, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 62.8, "profit": 28.91, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|880193595915|0", "title": "2003 Polaris Sportsman 700 Strap Carburetor Mounting 5246647 Carb", "price": 25.0, "shipping": 0.0, "shipping_known": true, "condition": "Used", "url": "https://www.ebay.com/itm/880193595915?_skw=Polaris+Sportsman+carburetor&hash=itemccefa06a0b:g:5CwAAeSwXvprGfxh", "image": "https://i.ebayimg.com/images/g/5CwAAeSwXvprGfxh/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 25.0, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 58.7, "profit": 26.4, "found": "2026-12-11T01:30+00:00"}, {"id": "v1|128243095521|0", "title": "For Polaris 06 07 08 09 10 11 12 13 Sportsman 500 HO Carburetor to Airbox Intake", "price": 26.15, "shipping": 0.0, "shipping_known": true, "condition": "New", "url": "https://www.ebay.com/itm/128243095521?fits=Make%3APolaris&_skw=Polaris+Sportsman+carburetor&hash=item1ddbe257e1:g:5RMAAOSwIspgiES4", "image": "https://i.ebayimg.com/images/g/5RMAAOSwIspgiES4/s-l225.jpg", "auction": false, "bids": 0, "ends": null, "query": "Polaris Sportsman carburetor", "cost": 26.15, "ref": 60.47, "refs": {"ebay_active": 60.47}, "discount": 56.8, "profit": 25.25, "found": "2026-12-11T01:30+00:00"}];
+const ADHOC = {"query": "Milwaukee", "hours": 24.0, "ts": "2026-12-11T01:38+00:00", "checked": 200, "models": 21, "deals": []};
+let tab = new URLSearchParams(location.search).get("tab") === "adhoc" ? "adhoc" : "main";
+let DATA = MAIN;
+const REPO = "7etruk/deal-tracker";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const RN = {ebay_active: "eBay зараз", ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
+const RN = {ebay_model: "ця модель на eBay", ebay_active: "eBay зараз", ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
 let sortK = "profit", asc = false;
-[...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
+function fillQueries() {
+  $("query").innerHTML = '<option value="">Усі запити</option>';
+  [...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
+}
+function setTab(t) {
+  tab = t; DATA = t === "adhoc" ? (ADHOC.deals || []) : MAIN;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("adinfo").textContent = t === "adhoc" ? (ADHOC.query
+    ? `Запит «${ADHOC.query}», аукціони до ${ADHOC.hours} год · ${(ADHOC.ts || "").replace("T", " ").slice(0, 16)} UTC · перевірено ${ADHOC.checked} лотів, порівняно моделей: ${ADHOC.models}. Кожен лот порівнюється з цінами «Купити зараз» тієї ж моделі.`
+    : "Ще не було разових пошуків — введи слово вгорі.") : "";
+  fillQueries(); render();
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
+$("go").onclick = () => {
+  const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
+  const body = `hours: ${$("hrs").value}\n\nНатисни **Create** — через ~2 хв результати будуть у коментарі нижче і на дашборді (вкладка «Разовий пошук»).`;
+  window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(kw)}&body=${encodeURIComponent(body)}`, "_blank");
+  $("hint").textContent = "На GitHub натисни Create, потім онови цю сторінку через ~2 хв.";
+};
+$("ebay").onclick = () => {
+  const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
+  window.open(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(kw)}&LH_Auction=1&_sop=1&LH_PrefLoc=1`, "_blank");
+};
+$("kw").onkeydown = e => { if (e.key === "Enter") $("go").click(); };
 function render() {
   const q = $("q").value.toLowerCase(), qq = $("query").value, t = $("type").value, mp = parseFloat($("minp").value) || -Infinity;
   let rows = DATA.filter(d => (!q || d.title.toLowerCase().includes(q)) && (!qq || d.query === qq)
@@ -74,7 +116,7 @@ function render() {
     <div class="stat"><span class="mute">Аукціонів</span><b>${rows.filter(d => d.auction).length}</b></div>`;
   $("rows").innerHTML = rows.length ? rows.map(d => `<tr>
     <td>${d.image ? `<img src="${esc(d.image)}" loading="lazy" alt="">` : `<img alt="">`}</td>
-    <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a><br><span class="mute">${esc(d.condition)} · ${esc(d.query)}</span></td>
+    <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a><br><span class="mute">${esc(d.condition)} · ${esc(d.model ? "модель " + d.model : d.query)}</span></td>
     <td class="num good">${usd(d.profit)}</td>
     <td class="num good">−${d.discount}%</td>
     <td class="num">${usd(d.cost)}${d.shipping_known ? "" : " <span class='mute'>+?</span>"}</td>
@@ -89,7 +131,7 @@ document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
   th.classList.add("sorted"); if (asc) th.classList.add("asc"); render();
 });
 ["q", "query", "type", "minp"].forEach(id => $(id).oninput = render);
-render();
+setTab(tab);
 </script>
 </body>
 </html>
