@@ -1,9 +1,9 @@
 {
  "query": "Milwaukee",
  "hours": 24.0,
- "ts": "2026-12-11T01:40+00:00",
+ "ts": "2026-12-11T01:43+00:00",
  "checked": 300,
- "models": 69,
+ "models": 77,
  "deals": [
   {
    "id": "v1|820366961934|0",
@@ -17,7 +17,7 @@
    "auction": true,
    "bids": 21,
    "ends": "2026-12-11T01:45:01.000Z",
-   "hours_left": 0.1,
+   "hours_left": 0.0,
    "query": "Milwaukee",
    "cost": 140.0,
    "ref": 217.99,
@@ -26,7 +26,7 @@
    },
    "discount": 35.8,
    "profit": 45.29,
-   "found": "2026-12-11T01:40+00:00",
+   "found": "2026-12-11T01:43+00:00",
    "model": "2613-20"
   },
   {
@@ -50,7 +50,7 @@
    },
    "discount": 81.0,
    "profit": 45.04,
-   "found": "2026-12-11T01:40+00:00",
+   "found": "2026-12-11T01:43+00:00",
    "model": "49-56-5687"
   },
   {
@@ -68,13 +68,13 @@
    "hours_left": 0.8,
    "query": "Milwaukee",
    "cost": 67.99,
-   "ref": 122.31,
+   "ref": 120.5,
    "refs": {
-    "ebay_model": 122.31
+    "ebay_model": 120.5
    },
-   "discount": 44.4,
-   "profit": 35.97,
-   "found": "2026-12-11T01:40+00:00",
+   "discount": 43.6,
+   "profit": 34.44,
+   "found": "2026-12-11T01:43+00:00",
    "model": "2904-20"
   },
   {
@@ -89,7 +89,7 @@
    "auction": true,
    "bids": 47,
    "ends": "2026-12-11T01:45:01.000Z",
-   "hours_left": 0.1,
+   "hours_left": 0.0,
    "query": "Milwaukee",
    "cost": 81.0,
    "ref": 135.5,
@@ -98,7 +98,7 @@
    },
    "discount": 40.2,
    "profit": 34.17,
-   "found": "2026-12-11T01:40+00:00",
+   "found": "2026-12-11T01:43+00:00",
    "model": "3650-21P"
   }
  ]
