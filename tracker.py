@@ -100,6 +100,23 @@ class EbayAPI:
             offset += limit
         return out
 
+    def market_prices(self, s: dict) -> list[float]:
+        """Ціни (з доставкою) активних лотів "Купити зараз" — ринкова ціна, за яку зараз продають."""
+        filters = ["conditions:{" + "|".join(s["conditions"]) + "}",
+                   "buyingOptions:{FIXED_PRICE}", "itemLocationCountry:US", "priceCurrency:USD"]
+        r = requests.get(self.SEARCH_URL, timeout=30, params={
+            "q": s["query"], "filter": ",".join(filters), "limit": 100},
+            headers={"Authorization": f"Bearer {self._auth()}",
+                     "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+        r.raise_for_status()
+        out = []
+        for i in r.json().get("itemSummaries", []):
+            it = normalize_item(i)
+            title = it["title"].lower()
+            if it["price"] and not any(w in title for w in s["exclude"]):
+                out.append(it["price"] + it["shipping"])
+        return out
+
 
 def _money(obj) -> float | None:
     try:
@@ -237,7 +254,7 @@ def tg_send(deal: dict, token: str, chat: str) -> None:
     e = html.escape
     kind = (f"🔨 Аукціон, ставок: {deal['bids']}, лишилось {deal.get('hours_left', '?')} год"
             if deal["auction"] else "🛒 Купити зараз")
-    names = {"ebay_sold": "eBay продані", "amazon": "Amazon", "manual": "ручна"}
+    names = {"ebay_active": "eBay зараз", "ebay_sold": "eBay продані", "amazon": "Amazon", "manual": "ручна"}
     refs = ", ".join(f"{names[k]} ${v:g}" for k, v in deal["refs"].items())
     ship = f"${deal['shipping']:g}" if deal["shipping_known"] else "? (уточни)"
     cap = (f"<b>💰 −{deal['discount']:.0f}% | прибуток ~${deal['profit']:.0f}</b>\n"
@@ -300,30 +317,41 @@ def run(demo: bool) -> None:
     for raw in cfg.get("searches", []):
         s = merged(defaults, raw)
         log(f"Пошук: {s['query']}")
-        # --- ринкові ціни (кешуються на 24 год, щоб не смикати eBay/Keepa щогодини)
+        # --- ринкові ціни: кожне джерело кешується на 24 год, невдалі спроби повторюються
         ck = s["query"].lower() + "|" + ",".join(s["conditions"])
-        comp = state["comps"].get(ck, {})
-        fresh = comp.get("ts") and NOW - datetime.fromisoformat(comp["ts"]) < timedelta(hours=24)
-        if not fresh:
-            comp = {"ts": NOW.isoformat()}
-            if "ebay_sold" in s["compare_with"]:
-                try:
-                    sold = demo_data.sold(s["query"]) if demo else ebay_sold_prices(s["query"], s["conditions"])
-                    comp["sold_n"] = len(sold)
-                    comp["ebay_sold"] = robust_median(sold) if len(sold) >= s["min_sold_samples"] else None
-                except Exception as ex:
-                    log(f"  продані eBay недоступні: {ex}")
-                time.sleep(2)
-            if "amazon" in s["compare_with"] and (keepa_key or demo):
-                try:
-                    comp["amazon"] = demo_data.amazon(s["query"]) if demo else keepa_amazon_price(s["query"], keepa_key)
-                except Exception as ex:
-                    log(f"  Keepa недоступний: {ex}")
-            state["comps"][ck] = comp
-        refs = {"ebay_sold": comp.get("ebay_sold"), "amazon": comp.get("amazon"),
-                "manual": s.get("manual_price_usd")}
-        log(f"  ринок: eBay продані={refs['ebay_sold']} (n={comp.get('sold_n', 0)}), "
-            f"Amazon={refs['amazon']}, ручна={refs['manual']}")
+        comp = state["comps"].setdefault(ck, {})
+
+        def stale(src):
+            ts = comp.get(src + "_ts")
+            return comp.get(src) is None or not ts or NOW - datetime.fromisoformat(ts) > timedelta(hours=24)
+
+        def put(src, val, n=None):
+            if val is not None:
+                comp[src], comp[src + "_ts"] = val, NOW.isoformat()
+            if n is not None:
+                comp[src + "_n"] = n
+
+        if "ebay_active" in s["compare_with"] and stale("ebay_active"):
+            try:
+                act = demo_data.sold(s["query"]) if demo else api.market_prices(s)
+                put("ebay_active", robust_median(act) if len(act) >= s["min_market_samples"] else None, len(act))
+            except Exception as ex:
+                log(f"  ціни активних лотів недоступні: {ex}")
+        if "ebay_sold" in s["compare_with"] and stale("ebay_sold"):
+            try:
+                sold = demo_data.sold(s["query"]) if demo else ebay_sold_prices(s["query"], s["conditions"])
+                put("ebay_sold", robust_median(sold) if len(sold) >= s["min_sold_samples"] else None, len(sold))
+            except Exception as ex:
+                log(f"  продані eBay недоступні: {ex}")
+        if "amazon" in s["compare_with"] and (keepa_key or demo) and stale("amazon"):
+            try:
+                put("amazon", demo_data.amazon(s["query"]) if demo else keepa_amazon_price(s["query"], keepa_key))
+            except Exception as ex:
+                log(f"  Keepa недоступний: {ex}")
+        refs = {"ebay_active": comp.get("ebay_active"), "ebay_sold": comp.get("ebay_sold"),
+                "amazon": comp.get("amazon"), "manual": s.get("manual_price_usd")}
+        log(f"  ринок: eBay активні={refs['ebay_active']} (n={comp.get('ebay_active_n', 0)}), "
+            f"eBay продані={refs['ebay_sold']}, Amazon={refs['amazon']}, ручна={refs['manual']}")
 
         try:
             items = api.search(s)

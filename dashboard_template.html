@@ -60,7 +60,7 @@ const DATA = __DATA__;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const RN = {ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
+const RN = {ebay_active: "eBay зараз", ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
 let sortK = "profit", asc = false;
 [...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
 function render() {
