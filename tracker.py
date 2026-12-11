@@ -250,7 +250,10 @@ def evaluate(item: dict, s: dict, refs: dict) -> dict | None:
     profit = ref * (1 - s["resale_fee_pct"] / 100) - s["resale_shipping_usd"] - cost
     if discount < s["min_discount_pct"] or profit < s["min_profit_usd"]:
         return None
+    # максимальна ставка, за якої ще лишається min_profit_usd прибутку
+    max_bid = ref * (1 - s["resale_fee_pct"] / 100) - s["resale_shipping_usd"] - item["shipping"] - s["min_profit_usd"]
     return {**item, "query": s["query"], "cost": round(cost, 2), "ref": round(ref, 2),
+            "max_bid": round(max_bid, 2),
             "refs": usable, "discount": round(discount, 1), "profit": round(profit, 2),
             "found": NOW.isoformat(timespec="minutes")}
 
@@ -267,6 +270,7 @@ def tg_send(deal: dict, token: str, chat: str) -> None:
            f"{e(deal['title'][:180])}\n\n"
            f"Ціна: <b>${deal['price']:g}</b> + доставка {ship} = ${deal['cost']:g}\n"
            f"Ринок: ${deal['ref']:g} ({e(refs)})\n"
+           + (f"Макс. ставка: <b>${deal['max_bid']:.0f}</b>\n" if deal["auction"] else "") +
            f"{kind}\nСтан: {e(deal['condition'])}\nЗапит: {e(deal['query'])}\n"
            f"<a href=\"{e(deal['url'])}\">Відкрити на eBay</a>")
     base = f"https://api.telegram.org/bot{token}"
@@ -287,7 +291,7 @@ def tg_send(deal: dict, token: str, chat: str) -> None:
 # ---------------------------------------------------------------- дашборд
 def write_outputs(deals: list[dict]) -> None:
     CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
-    cols = ["found", "discount", "profit", "cost", "ref", "price", "shipping", "auction",
+    cols = ["found", "discount", "profit", "cost", "max_bid", "ref", "price", "shipping", "auction",
             "hours_left", "bids", "condition", "query", "title", "url"]
     with CSV_FILE.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -472,11 +476,11 @@ def run_adhoc(query: str, hours: float, demo: bool) -> None:
              f"Перевірено {len(items)} лотів, моделей порівняно: {len(cache)}, вигідних: **{len(deals)}**",
              f"Дашборд: https://7etruk.github.io/deal-tracker/?tab=adhoc", ""]
     if deals:
-        lines += ["| Прибуток | Знижка | Ціна | Ринок моделі | Тип | Лот |", "|---|---|---|---|---|---|"]
+        lines += ["| Прибуток | Знижка | Ціна | Макс. ставка | Ринок моделі | Тип | Лот |", "|---|---|---|---|---|---|---|"]
         for d in deals[:25]:
             kind = f"Аукціон, {d.get('hours_left', '?')} год, {d['bids']} ст." if d["auction"] else "Купити зараз"
             t = d["title"].replace("|", "/")[:80]
-            lines.append(f"| ${d['profit']:.0f} | −{d['discount']:.0f}% | ${d['cost']:g} | ${d['ref']:g} ({d['model']}) | {kind} | [{t}]({d['url']}) |")
+            lines.append(f"| ${d['profit']:.0f} | −{d['discount']:.0f}% | ${d['cost']:g} | {('$%.0f' % d['max_bid']) if d['auction'] else '—'} | ${d['ref']:g} ({d['model']}) | {kind} | [{t}]({d['url']}) |")
     ADHOC_MD.write_text("\n".join(lines), encoding="utf-8")
     write_outputs(load_json(DEALS_FILE, []))
     log(f"Готово. Вигідних: {len(deals)}")

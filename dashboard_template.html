@@ -65,7 +65,7 @@
   <table>
     <thead><tr>
       <th></th><th data-k="title">Лот</th><th data-k="profit" class="sorted">Прибуток</th><th data-k="discount">Знижка</th>
-      <th data-k="cost">Ціна+доставка</th><th data-k="ref">Ринок</th><th data-k="auction">Тип</th><th data-k="found">Знайдено</th>
+      <th data-k="cost">Ціна+доставка</th><th data-k="max_bid" title="До якої суми ставити, щоб лишився мінімальний прибуток">Макс. ставка</th><th data-k="ref">Ринок</th><th data-k="auction">Тип</th><th data-k="found">Знайдено</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -120,10 +120,11 @@ function render() {
     <td class="num good">${usd(d.profit)}</td>
     <td class="num good">−${d.discount}%</td>
     <td class="num">${usd(d.cost)}${d.shipping_known ? "" : " <span class='mute'>+?</span>"}</td>
+    <td class="num">${d.auction && d.max_bid != null ? `<b>${usd(d.max_bid)}</b>` : "—"}</td>
     <td class="num" title="${esc(Object.entries(d.refs).map(([k, v]) => RN[k] + " " + usd(v)).join(", "))}">${usd(d.ref)}</td>
     <td>${d.auction ? `<span class="tag auc">Аукціон · ${d.bids} ст. · ${d.hours_left ?? "?"} год</span>` : `<span class="tag">Купити зараз</span>`}</td>
     <td class="mute">${esc((d.found || "").replace("T", " ").slice(0, 16))}</td></tr>`).join("")
-    : `<tr><td colspan="8" class="empty">Поки нічого вигідного. Трекер перевіряє щогодини.</td></tr>`;
+    : `<tr><td colspan="9" class="empty">Поки нічого вигідного. Трекер перевіряє щогодини.</td></tr>`;
 }
 document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
   const k = th.dataset.k; asc = sortK === k ? !asc : false; sortK = k;
