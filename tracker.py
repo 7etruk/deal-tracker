@@ -425,7 +425,7 @@ def extract_model(title: str) -> str | None:
     return None
 
 
-def run_adhoc(query: str, hours: float, demo: bool) -> None:
+def run_adhoc(query: str, hours: float, demo: bool, auctions_only: bool = False) -> None:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     d0 = cfg.get("defaults", {})
     s = merged(d0, {"query": query, "conditions": ["USED", "NEW"],
@@ -440,8 +440,9 @@ def run_adhoc(query: str, hours: float, demo: bool) -> None:
     # аукціони — ті, що закінчуються найближче; "Купити зараз" — найновіші
     items = api.search({**s, "buying_options": ["AUCTION"], "sort": "endingSoonest", "max_results": 200})
     seen_ids = {i["id"] for i in items}
-    items += [i for i in api.search({**s, "buying_options": ["FIXED_PRICE"], "max_results": 100})
-              if i["id"] not in seen_ids]
+    if not auctions_only:
+        items += [i for i in api.search({**s, "buying_options": ["FIXED_PRICE"], "max_results": 100})
+                  if i["id"] not in seen_ids]
     log(f"  активних лотів: {len(items)}")
     cache, deals, calls = {}, [], 0
     for it in items:
@@ -469,11 +470,11 @@ def run_adhoc(query: str, hours: float, demo: bool) -> None:
             d["model"] = model
             deals.append(d)
     deals.sort(key=lambda d: d["profit"], reverse=True)
-    save_json(ADHOC_FILE, {"query": query, "hours": hours, "ts": NOW.isoformat(timespec="minutes"),
+    save_json(ADHOC_FILE, {"query": query, "hours": hours, "auctions_only": auctions_only, "ts": NOW.isoformat(timespec="minutes"),
                            "checked": len(items), "models": len(cache), "deals": deals})
     # коротке зведення для коментаря на GitHub
     lines = [f"### Разовий пошук: {query}",
-             f"Перевірено {len(items)} лотів, моделей порівняно: {len(cache)}, вигідних: **{len(deals)}**",
+             f"{'Тільки аукціони, ' if auctions_only else ''}до кінця ≤ {hours:g} год. Перевірено {len(items)} лотів, моделей порівняно: {len(cache)}, вигідних: **{len(deals)}**",
              f"Дашборд: https://7etruk.github.io/deal-tracker/?tab=adhoc", ""]
     if deals:
         lines += ["| Прибуток | Знижка | Ціна | Макс. ставка | Ринок моделі | Тип | Лот |", "|---|---|---|---|---|---|---|"]
@@ -491,8 +492,9 @@ if __name__ == "__main__":
     ap.add_argument("--demo", action="store_true", help="тест на вигаданих даних")
     ap.add_argument("--query", help="разовий пошук за ключовим словом")
     ap.add_argument("--hours", type=float, default=24, help="аукціони, що закінчуються протягом N год")
+    ap.add_argument("--auctions-only", action="store_true", help="лише аукціони")
     a = ap.parse_args()
     if a.query:
-        run_adhoc(a.query.strip(), a.hours, a.demo)
+        run_adhoc(a.query.strip(), a.hours, a.demo, a.auctions_only)
     else:
         run(a.demo)

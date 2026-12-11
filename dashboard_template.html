@@ -31,7 +31,8 @@
   .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:99px; border:1px solid var(--line); white-space:nowrap; }
   .tag.auc { color:var(--warn); border-color:currentColor; }
   .find { padding:4px 24px 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
-  .find input { min-width:280px; }
+  .find input[type=search] { min-width:280px; }
+  .chk { display:flex; align-items:center; gap:6px; white-space:nowrap; cursor:pointer; }
   button { font:inherit; padding:7px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
   button.primary { background:var(--good); border-color:var(--good); color:#fff; font-weight:600; }
   .tabs { padding:0 24px 10px; display:flex; gap:6px; }
@@ -47,7 +48,8 @@
 </header>
 <div class="find">
   <input type="search" id="kw" placeholder="Ключове слово, напр. Milwaukee">
-  <select id="hrs"><option value="6">аукціони до 6 год</option><option value="24" selected>до 24 год</option><option value="72">до 3 днів</option></select>
+  <label class="chk"><input type="checkbox" id="aonly" checked> Тільки аукціони</label>
+  <select id="hrs" title="Скільки лишилось до кінця аукціону"><option value="1">закінчуються до 1 год</option><option value="2">до 2 год</option><option value="3" selected>до 3 год</option><option value="6">до 6 год</option><option value="12">до 12 год</option><option value="24">до 24 год</option><option value="72">до 3 днів</option></select>
   <button id="go" class="primary">Знайти вигідні (~2 хв)</button>
   <button id="ebay">Аукціони на eBay зараз</button>
   <span class="mute" id="hint"></span>
@@ -89,20 +91,20 @@ function setTab(t) {
   tab = t; DATA = t === "adhoc" ? (ADHOC.deals || []) : MAIN;
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
   $("adinfo").textContent = t === "adhoc" ? (ADHOC.query
-    ? `Запит «${ADHOC.query}», аукціони до ${ADHOC.hours} год · ${(ADHOC.ts || "").replace("T", " ").slice(0, 16)} UTC · перевірено ${ADHOC.checked} лотів, порівняно моделей: ${ADHOC.models}. Кожен лот порівнюється з цінами «Купити зараз» тієї ж моделі.`
+    ? `Запит «${ADHOC.query}»${ADHOC.auctions_only ? ", тільки аукціони" : ""}, що закінчуються до ${ADHOC.hours} год · ${(ADHOC.ts || "").replace("T", " ").slice(0, 16)} UTC · перевірено ${ADHOC.checked} лотів, порівняно моделей: ${ADHOC.models}. Кожен лот порівнюється з цінами «Купити зараз» тієї ж моделі.`
     : "Ще не було разових пошуків — введи слово вгорі.") : "";
   fillQueries(); render();
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
 $("go").onclick = () => {
   const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
-  const body = `hours: ${$("hrs").value}\n\nНатисни **Create** — через ~2 хв результати будуть у коментарі нижче і на дашборді (вкладка «Разовий пошук»).`;
+  const body = `hours: ${$("hrs").value}\nauctions_only: ${$("aonly").checked ? "yes" : "no"}\n\nНатисни **Create** — через ~2 хв результати будуть у коментарі нижче і на дашборді (вкладка «Разовий пошук»).`;
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(kw)}&body=${encodeURIComponent(body)}`, "_blank");
   $("hint").textContent = "На GitHub натисни Create, потім онови цю сторінку через ~2 хв.";
 };
 $("ebay").onclick = () => {
   const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
-  window.open(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(kw)}&LH_Auction=1&_sop=1&LH_PrefLoc=1`, "_blank");
+  window.open(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(kw)}${$("aonly").checked ? "&LH_Auction=1" : ""}&_sop=1&LH_PrefLoc=1`, "_blank");
 };
 $("kw").onkeydown = e => { if (e.key === "Enter") $("go").click(); };
 function render() {

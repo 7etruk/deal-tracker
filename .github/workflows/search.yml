@@ -41,7 +41,9 @@ jobs:
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
         run: |
           HOURS=$(printf '%s' "$BODY" | grep -oiE 'hours:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -1)
-          python tracker.py --query "$QUERY" --hours "${HOURS:-24}"
+          AONLY=""
+          printf '%s' "$BODY" | grep -qiE 'auctions_only:[[:space:]]*yes' && AONLY="--auctions-only"
+          python tracker.py --query "$QUERY" --hours "${HOURS:-24}" $AONLY
       - name: Save
         run: |
           git config user.name "deal-tracker"
