@@ -112,8 +112,7 @@ class EbayAPI:
         out = []
         for i in r.json().get("itemSummaries", []):
             it = normalize_item(i)
-            title = it["title"].lower()
-            if it["price"] and not any(w in title for w in s["exclude"]):
+            if it["price"] and title_ok(it["title"], s):
                 out.append(it["price"] + it["shipping"])
         return out
 
@@ -212,14 +211,19 @@ def keepa_amazon_price(query: str, key: str) -> float | None:
 def merged(defaults: dict, s: dict) -> dict:
     m = {**defaults, **s}
     m["exclude"] = [w.lower() for w in m.get("exclude", [])]
+    m["must"] = [w.lower() for w in re.findall(r"\w+", m["query"])] if m.get("require_all_words", True) else []
     return m
+
+
+def title_ok(title: str, s: dict) -> bool:
+    t = title.lower()
+    return all(w in t for w in s["must"]) and not any(w in t for w in s["exclude"])
 
 
 def evaluate(item: dict, s: dict, refs: dict) -> dict | None:
     if item["price"] is None:
         return None
-    title = item["title"].lower()
-    if any(w in title for w in s["exclude"]):
+    if not title_ok(item["title"], s):
         return None
     if s.get("max_price_usd") and item["price"] > s["max_price_usd"]:
         return None

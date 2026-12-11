@@ -12,6 +12,7 @@ defaults:
   buying_options: [AUCTION, FIXED_PRICE]   # аукціони + "Купити зараз"
   auction_ending_hours: 12  # аукціони показувати лише ті, що закінчуються протягом 12 год
   max_results: 100          # скільки активних лотів брати на один запит
+  require_all_words: true   # у назві лота мають бути ВСІ слова запиту (менше сміття)
 
   # З чим порівнювати:
   #   ebay_active — медіана цін "Купити зараз" на такий самий товар (офіційний eBay API, працює завжди)
@@ -38,4 +39,5 @@ searches:
 
   - query: "Polaris Sportsman carburetor"
     conditions: [USED, NEW]
+    exclude: [kit, gasket, float, boot, cable, needle, cap, rebuild, repair]
     max_price_usd: 150      # не показувати лоти дорожчі за $150
