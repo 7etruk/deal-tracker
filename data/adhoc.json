@@ -1,35 +1,9 @@
 {
- "query": "Milwaukee",
- "hours": 6.0,
+ "query": "Philips Hue",
+ "hours": 24.0,
  "auctions_only": false,
- "ts": "2026-12-11T02:16+00:00",
- "checked": 300,
- "models": 68,
- "deals": [
-  {
-   "id": "v1|366857194676|0",
-   "title": "MILWAUKEE M18 FUEL BRUSHLESS 1/2\" HAMMER DRILL/DRIVER ( BARE TOOL ) # 2904-20",
-   "price": 56.0,
-   "shipping": 11.99,
-   "shipping_known": true,
-   "condition": "Used",
-   "url": "https://www.ebay.com/itm/366857194676?_skw=Milwaukee&hash=item556a648cb4:g:hBEAAeSwSaprEaP3",
-   "image": "https://i.ebayimg.com/images/g/hBEAAeSwSaprEaP3/s-l225.jpg",
-   "auction": true,
-   "bids": 7,
-   "ends": "2026-12-11T02:30:01.000Z",
-   "hours_left": 0.2,
-   "query": "Milwaukee",
-   "cost": 67.99,
-   "ref": 122.31,
-   "max_bid": 66.97,
-   "refs": {
-    "ebay_model": 122.31
-   },
-   "discount": 44.4,
-   "profit": 35.97,
-   "found": "2026-12-11T02:16+00:00",
-   "model": "2904-20"
-  }
- ]
+ "ts": "2026-12-11T02:44+00:00",
+ "checked": 203,
+ "models": 25,
+ "deals": []
 }
