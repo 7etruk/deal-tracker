@@ -30,6 +30,12 @@
   a { color:inherit; }
   .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:99px; border:1px solid var(--line); white-space:nowrap; }
   .tag.auc { color:var(--warn); border-color:currentColor; }
+  .find { padding:4px 24px 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .find input { min-width:280px; }
+  button { font:inherit; padding:7px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--good); border-color:var(--good); color:#fff; font-weight:600; }
+  .tabs { padding:0 24px 10px; display:flex; gap:6px; }
+  .tabs button.on { border-color:var(--ink); font-weight:600; }
   .empty { padding:40px; text-align:center; color:var(--mute); }
 </style>
 </head>
@@ -39,6 +45,15 @@
   <span class="mute">Оновлено: __UPDATED__</span>
   <a class="mute" href="deals.csv">Завантажити CSV</a>
 </header>
+<div class="find">
+  <input type="search" id="kw" placeholder="Ключове слово, напр. Milwaukee">
+  <select id="hrs"><option value="6">аукціони до 6 год</option><option value="24" selected>до 24 год</option><option value="72">до 3 днів</option></select>
+  <button id="go" class="primary">Знайти вигідні (~2 хв)</button>
+  <button id="ebay">Аукціони на eBay зараз</button>
+  <span class="mute" id="hint"></span>
+</div>
+<div class="tabs"><button data-t="main" class="on">Постійні запити</button><button data-t="adhoc">Разовий пошук</button></div>
+<div class="mute" id="adinfo" style="padding:0 24px 10px"></div>
 <div class="stats" id="stats"></div>
 <div class="bar">
   <input type="search" id="q" placeholder="Пошук у назві…">
@@ -56,13 +71,40 @@
   </table>
 </div>
 <script>
-const DATA = __DATA__;
+const MAIN = __DATA__;
+const ADHOC = __ADHOC__;
+let tab = new URLSearchParams(location.search).get("tab") === "adhoc" ? "adhoc" : "main";
+let DATA = MAIN;
+const REPO = "7etruk/deal-tracker";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const RN = {ebay_active: "eBay зараз", ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
+const RN = {ebay_model: "ця модель на eBay", ebay_active: "eBay зараз", ebay_sold: "eBay продані", amazon: "Amazon", manual: "ручна"};
 let sortK = "profit", asc = false;
-[...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
+function fillQueries() {
+  $("query").innerHTML = '<option value="">Усі запити</option>';
+  [...new Set(DATA.map(d => d.query))].sort().forEach(q => $("query").insertAdjacentHTML("beforeend", `<option>${esc(q)}</option>`));
+}
+function setTab(t) {
+  tab = t; DATA = t === "adhoc" ? (ADHOC.deals || []) : MAIN;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("adinfo").textContent = t === "adhoc" ? (ADHOC.query
+    ? `Запит «${ADHOC.query}», аукціони до ${ADHOC.hours} год · ${(ADHOC.ts || "").replace("T", " ").slice(0, 16)} UTC · перевірено ${ADHOC.checked} лотів, порівняно моделей: ${ADHOC.models}. Кожен лот порівнюється з цінами «Купити зараз» тієї ж моделі.`
+    : "Ще не було разових пошуків — введи слово вгорі.") : "";
+  fillQueries(); render();
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
+$("go").onclick = () => {
+  const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
+  const body = `hours: ${$("hrs").value}\n\nНатисни **Create** — через ~2 хв результати будуть у коментарі нижче і на дашборді (вкладка «Разовий пошук»).`;
+  window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(kw)}&body=${encodeURIComponent(body)}`, "_blank");
+  $("hint").textContent = "На GitHub натисни Create, потім онови цю сторінку через ~2 хв.";
+};
+$("ebay").onclick = () => {
+  const kw = $("kw").value.trim(); if (!kw) return $("kw").focus();
+  window.open(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(kw)}&LH_Auction=1&_sop=1&LH_PrefLoc=1`, "_blank");
+};
+$("kw").onkeydown = e => { if (e.key === "Enter") $("go").click(); };
 function render() {
   const q = $("q").value.toLowerCase(), qq = $("query").value, t = $("type").value, mp = parseFloat($("minp").value) || -Infinity;
   let rows = DATA.filter(d => (!q || d.title.toLowerCase().includes(q)) && (!qq || d.query === qq)
@@ -74,7 +116,7 @@ function render() {
     <div class="stat"><span class="mute">Аукціонів</span><b>${rows.filter(d => d.auction).length}</b></div>`;
   $("rows").innerHTML = rows.length ? rows.map(d => `<tr>
     <td>${d.image ? `<img src="${esc(d.image)}" loading="lazy" alt="">` : `<img alt="">`}</td>
-    <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a><br><span class="mute">${esc(d.condition)} · ${esc(d.query)}</span></td>
+    <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a><br><span class="mute">${esc(d.condition)} · ${esc(d.model ? "модель " + d.model : d.query)}</span></td>
     <td class="num good">${usd(d.profit)}</td>
     <td class="num good">−${d.discount}%</td>
     <td class="num">${usd(d.cost)}${d.shipping_known ? "" : " <span class='mute'>+?</span>"}</td>
@@ -89,7 +131,7 @@ document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
   th.classList.add("sorted"); if (asc) th.classList.add("asc"); render();
 });
 ["q", "query", "type", "minp"].forEach(id => $(id).oninput = render);
-render();
+setTab(tab);
 </script>
 </body>
 </html>

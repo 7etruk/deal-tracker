@@ -29,6 +29,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent
 STATE_FILE = ROOT / "data" / "state.json"
 DEALS_FILE = ROOT / "data" / "deals.json"
+ADHOC_FILE = ROOT / "data" / "adhoc.json"
+ADHOC_MD = ROOT / "data" / "adhoc.md"
 CSV_FILE = ROOT / "docs" / "deals.csv"
 HTML_FILE = ROOT / "docs" / "index.html"
 
@@ -258,7 +260,7 @@ def tg_send(deal: dict, token: str, chat: str) -> None:
     e = html.escape
     kind = (f"🔨 Аукціон, ставок: {deal['bids']}, лишилось {deal.get('hours_left', '?')} год"
             if deal["auction"] else "🛒 Купити зараз")
-    names = {"ebay_active": "eBay зараз", "ebay_sold": "eBay продані", "amazon": "Amazon", "manual": "ручна"}
+    names = {"ebay_model": "ця модель на eBay", "ebay_active": "eBay зараз", "ebay_sold": "eBay продані", "amazon": "Amazon", "manual": "ручна"}
     refs = ", ".join(f"{names[k]} ${v:g}" for k, v in deal["refs"].items())
     ship = f"${deal['shipping']:g}" if deal["shipping_known"] else "? (уточни)"
     cap = (f"<b>💰 −{deal['discount']:.0f}% | прибуток ~${deal['profit']:.0f}</b>\n"
@@ -292,8 +294,9 @@ def write_outputs(deals: list[dict]) -> None:
         w.writeheader()
         w.writerows(deals)
     data = json.dumps(deals, ensure_ascii=False).replace("</", "<\\/")
+    adhoc = json.dumps(load_json(ADHOC_FILE, {}), ensure_ascii=False).replace("</", "<\\/")
     tpl = (ROOT / "dashboard_template.html").read_text(encoding="utf-8")
-    HTML_FILE.write_text(tpl.replace("__DATA__", data)
+    HTML_FILE.write_text(tpl.replace("__DATA__", data).replace("__ADHOC__", adhoc)
                          .replace("__UPDATED__", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")),
                          encoding="utf-8")
 
@@ -401,7 +404,87 @@ def run(demo: bool) -> None:
     log(f"Готово. Нових знахідок: {len(new_deals)}, у дашборді: {len(keep)}")
 
 
+# ---------------------------------------------------------------- разовий пошук (з дашборду)
+MODEL_RE = re.compile(r"\b(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b|\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{4,}\b")
+YEAR_RE = re.compile(r"^(19|20)\d\d(-(19|20)?\d\d)?$")
+
+
+def extract_model(title: str) -> str | None:
+    """Номер моделі з назви: 2767-20, 48-11-1850, DCD791D2 ... (роки й розміри відкидаються)."""
+    for m in MODEL_RE.findall(title):
+        t = m.strip("-")
+        if YEAR_RE.match(t) or re.fullmatch(r"\d+(mm|cm|in|ah|v|w|pcs|pc|ft|lb|lbs|oz)", t, re.I):
+            continue
+        if re.fullmatch(r"\d{1,3}(-\d{1,3})?", t):       # 18-20, 1-2 ...
+            continue
+        return t.upper()
+    return None
+
+
+def run_adhoc(query: str, hours: float, demo: bool) -> None:
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    d0 = cfg.get("defaults", {})
+    s = merged(d0, {"query": query, "conditions": ["USED", "NEW"],
+                    "buying_options": ["AUCTION", "FIXED_PRICE"], "auction_ending_hours": hours,
+                    "max_results": 200, "compare_with": ["ebay_model"], "reference_mode": "min"})
+    if demo:
+        import demo_data
+        api = demo_data.FakeAPI()
+    else:
+        api = EbayAPI(os.environ["EBAY_CLIENT_ID"], os.environ["EBAY_CLIENT_SECRET"])
+    log(f"Разовий пошук: {query} (аукціони до {hours} год)")
+    items = api.search(s)
+    log(f"  активних лотів: {len(items)}")
+    cache, deals, calls = {}, [], 0
+    for it in items:
+        if not title_ok(it["title"], s):
+            continue
+        model = extract_model(it["title"])
+        if not model:
+            continue
+        bucket = "NEW" if "new" in (it["condition"] or "").lower() and "open box" not in it["condition"].lower() else "USED"
+        key = (model, bucket)
+        if key not in cache:
+            if calls >= 60:                    # бережемо ліміт eBay API
+                continue
+            calls += 1
+            ms = merged(d0, {"query": f"{query} {model}", "conditions": [bucket]})
+            try:
+                prices = demo_data.sold(ms["query"]) if demo else api.market_prices(ms)
+            except Exception as ex:
+                log(f"  {model}: {ex}")
+                prices = []
+            cache[key] = robust_median(prices) if len(prices) >= 5 else None
+        ref = cache[key]
+        d = evaluate(it, s, {"ebay_model": ref})
+        if d:
+            d["model"] = model
+            deals.append(d)
+    deals.sort(key=lambda d: d["profit"], reverse=True)
+    save_json(ADHOC_FILE, {"query": query, "hours": hours, "ts": NOW.isoformat(timespec="minutes"),
+                           "checked": len(items), "models": len(cache), "deals": deals})
+    # коротке зведення для коментаря на GitHub
+    lines = [f"### Разовий пошук: {query}",
+             f"Перевірено {len(items)} лотів, моделей порівняно: {len(cache)}, вигідних: **{len(deals)}**",
+             f"Дашборд: https://7etruk.github.io/deal-tracker/?tab=adhoc", ""]
+    if deals:
+        lines += ["| Прибуток | Знижка | Ціна | Ринок моделі | Тип | Лот |", "|---|---|---|---|---|---|"]
+        for d in deals[:25]:
+            kind = f"Аукціон, {d.get('hours_left', '?')} год, {d['bids']} ст." if d["auction"] else "Купити зараз"
+            t = d["title"].replace("|", "/")[:80]
+            lines.append(f"| ${d['profit']:.0f} | −{d['discount']:.0f}% | ${d['cost']:g} | ${d['ref']:g} ({d['model']}) | {kind} | [{t}]({d['url']}) |")
+    ADHOC_MD.write_text("\n".join(lines), encoding="utf-8")
+    write_outputs(load_json(DEALS_FILE, []))
+    log(f"Готово. Вигідних: {len(deals)}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="тест на вигаданих даних")
-    run(ap.parse_args().demo)
+    ap.add_argument("--query", help="разовий пошук за ключовим словом")
+    ap.add_argument("--hours", type=float, default=24, help="аукціони, що закінчуються протягом N год")
+    a = ap.parse_args()
+    if a.query:
+        run_adhoc(a.query.strip(), a.hours, a.demo)
+    else:
+        run(a.demo)

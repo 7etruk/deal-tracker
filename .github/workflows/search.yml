@@ -1,0 +1,61 @@
+name: Ad-hoc search
+
+# Разовий пошук з дашборду: нове issue з ключовим словом у назві -> пошук -> коментар з результатами.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: tracker
+  cancel-in-progress: false
+
+jobs:
+  search:
+    # запускається лише для issue від власника репозиторію
+    if: github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      QUERY: ${{ github.event.issue.title }}
+      BODY: ${{ github.event.issue.body }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Search
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+        run: |
+          HOURS=$(printf '%s' "$BODY" | grep -oiE 'hours:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -1)
+          python tracker.py --query "$QUERY" --hours "${HOURS:-24}"
+      - name: Save
+        run: |
+          git config user.name "deal-tracker"
+          git config user.email "deal-tracker@users.noreply.github.com"
+          git add data docs
+          git diff --cached --quiet || git commit -m "search: $QUERY"
+          git pull --rebase -q && git push
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - uses: actions/deploy-pages@v4
+      - name: Reply
+        if: always()
+        run: |
+          if [ -f data/adhoc.md ]; then gh issue comment "$ISSUE" --body-file data/adhoc.md
+          else gh issue comment "$ISSUE" --body "Пошук не вдався — дивись лог: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; fi
+          gh issue close "$ISSUE"
