@@ -91,7 +91,7 @@ class EbayAPI:
             limit = min(50, s["max_results"] - len(out))
             r = requests.get(self.SEARCH_URL, timeout=30, params={
                 "q": s["query"], "filter": ",".join(filters),
-                "sort": "newlyListed", "limit": limit, "offset": offset},
+                "sort": s.get("sort", "newlyListed"), "limit": limit, "offset": offset},
                 headers={"Authorization": f"Bearer {self._auth()}",
                          "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
             r.raise_for_status()
@@ -433,7 +433,11 @@ def run_adhoc(query: str, hours: float, demo: bool) -> None:
     else:
         api = EbayAPI(os.environ["EBAY_CLIENT_ID"], os.environ["EBAY_CLIENT_SECRET"])
     log(f"Разовий пошук: {query} (аукціони до {hours} год)")
-    items = api.search(s)
+    # аукціони — ті, що закінчуються найближче; "Купити зараз" — найновіші
+    items = api.search({**s, "buying_options": ["AUCTION"], "sort": "endingSoonest", "max_results": 200})
+    seen_ids = {i["id"] for i in items}
+    items += [i for i in api.search({**s, "buying_options": ["FIXED_PRICE"], "max_results": 100})
+              if i["id"] not in seen_ids]
     log(f"  активних лотів: {len(items)}")
     cache, deals, calls = {}, [], 0
     for it in items:
@@ -445,7 +449,7 @@ def run_adhoc(query: str, hours: float, demo: bool) -> None:
         bucket = "NEW" if "new" in (it["condition"] or "").lower() and "open box" not in it["condition"].lower() else "USED"
         key = (model, bucket)
         if key not in cache:
-            if calls >= 60:                    # бережемо ліміт eBay API
+            if calls >= 80:                    # бережемо ліміт eBay API
                 continue
             calls += 1
             ms = merged(d0, {"query": f"{query} {model}", "conditions": [bucket]})
